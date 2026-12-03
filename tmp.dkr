@@ -1,51 +1,23 @@
 FROM nvidia/cuda:11.3.1-devel-ubuntu20.04
 
-ENV DEBIAN_FRONTEND=noninteractive \
-    CONDA_DIR=/opt/conda \
-    CUDA_HOME=/usr/local/cuda \
-    FORCE_CUDA=1 \
-    CC=gcc \
-    CXX=g++ \
-    OMPI_ALLOW_RUN_AS_ROOT=1 \
-    OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
-    OMPI_MCA_btl_vader_single_copy_mechanism=none
-ENV PATH=${CONDA_DIR}/envs/bevfusion/bin:${CONDA_DIR}/bin:${PATH}
+RUN apt-get update && apt-get install wget -yq
+RUN apt-get install build-essential g++ gcc -y
+ENV DEBIAN_FRONTEND noninteractive
+RUN apt-get install libgl1-mesa-glx libglib2.0-0 -y
+RUN apt-get install openmpi-bin openmpi-common libopenmpi-dev libgtk2.0-dev git -y
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      wget ca-certificates git build-essential ninja-build \
-      libgl1-mesa-glx libglib2.0-0 libgtk2.0-dev \
-      openmpi-bin openmpi-common libopenmpi-dev \
- && rm -rf /var/lib/apt/lists/*
-
-# Miniforge (conda-forge only, no Anaconda channels) + Python 3.8 env
-RUN wget -q https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh -O /tmp/mf.sh \
- && bash /tmp/mf.sh -b -p ${CONDA_DIR} && rm /tmp/mf.sh \
- && conda create -y -n bevfusion python=3.8 && conda clean -afy
-
-# setuptools 59.5.0 = known workaround for torch 1.10 + tensorboard
-RUN pip install --no-cache-dir --upgrade pip wheel "setuptools==59.5.0"
-
-# PyTorch 1.10.1 / CUDA 11.3 (CUDA toolkit comes from the base image)
-RUN pip install --no-cache-dir torch==1.10.1+cu113 torchvision==0.11.2+cu113 \
-      -f https://download.pytorch.org/whl/cu113/torch_stable.html
-
-# Prebuilt mmcv-full (avoids a long source compile)
-RUN pip install --no-cache-dir mmcv-full==1.4.0 \
-      -f https://download.openmmlab.com/mmcv/dist/cu113/torch1.10.0/index.html
-
-# mpi4py has no wheel and compiles with mpicc. Build it against the env's old setuptools
-# (no isolated build with a newer one), as the original authors' setup did.
-RUN pip install --no-cache-dir --no-build-isolation "mpi4py==3.0.3"
-
-RUN pip install --no-cache-dir \
-      mmdet==2.20.0 \
-      "numpy==1.23.5" "numba==0.56.4" "Pillow==8.4.0" \
-      torchpack nuscenes-devkit tqdm thop pyquaternion shapely scipy \
-      pycocotools matplotlib tensorboard "protobuf<4"
-
-# The repo imports flash_attn.FlashMHA but never uses it. Stub it so imports work.
-RUN SP=$(python -c "import site;print(site.getsitepackages()[0])") \
- && mkdir -p $SP/flash_attn && touch $SP/flash_attn/__init__.py \
- && printf 'class FlashMHA:\n    pass\n' > $SP/flash_attn/flash_attention.py
-
-CMD ["/bin/bash"]
+# Install miniforge
+ENV CONDA_DIR /opt/conda
+RUN wget --quiet https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh -O ~/miniforge.sh && \
+     /bin/bash ~/miniforge.sh -b -p /opt/conda
+# Put conda in path so we can use conda activate
+ENV PATH=$CONDA_DIR/bin:$PATH
+RUN conda install python=3.8
+RUN conda install pytorch==1.10.1 torchvision==0.11.2 torchaudio==0.10.1 cudatoolkit=11.3 -c pytorch
+RUN pip install Pillow==8.4.0
+RUN pip install tqdm
+RUN pip install torchpack
+RUN pip install mmcv==1.4.0 mmcv-full==1.4.0 mmdet==2.20.0
+RUN pip install nuscenes-devkit
+RUN pip install mpi4py==3.0.3
+RUN pip install numba==0.48.0
